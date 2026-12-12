@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<!-- DOCTYPE tells the browser "this is modern HTML5". Without it, browsers use old quirky rules. -->
+<html lang="en">
+<!-- lang="en" helps screen readers pronounce text and helps Google understand the page language. -->
+<head>
+  <meta charset="UTF-8">
+  <!-- UTF-8 lets you write any character (₹, Gujarati, Hindi) without garbled text. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- MOST IMPORTANT for mobile: makes the page match the phone's screen width instead of zooming out. -->
+  <title>Silvassa Bus Tracker</title>
+  <meta name="description" content="Free bus routes and live tracking for Silvassa.">
+  <!-- The description is what Google shows under your link in search results (SEO). -->
+
+  <!-- Fonts: loaded from Google. If offline, the fallback fonts in --font-* below are used. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <!-- Leaflet = the free map library. Its CSS styles the map controls and markers. -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+
+  <!--
+  ======================================================================
+  HOW TO CHANGE THINGS LATER (quick guide)
+  ----------------------------------------------------------------------
+  Change colours / fonts ........ CSS section, the ":root" block (one place only)
+  Add or edit a bus route ....... JS section, the ROUTES list (just add one block)
+  Change the map starting spot .. JS section, the SITE object
+  Add a new page section ........ copy a <section> in the HTML + add a nav link
+  Connect real GPS later ........ JS section, function getLiveBuses() (see comments)
+  ======================================================================
+  -->
+  <style>
+    /* ============ 1. DESIGN TOKENS ============
+       CSS variables: define each colour/size ONCE here, use it everywhere with var(--name).
+       To re-theme the whole site, you only edit this block. */
+    :root {
+  --brand: #16213B;      /* Navy: header, hero, footer backgrounds */
+  --ink: #16213B;        /* Navy: main text */
+  --paper: #F5EEE0;      /* Cream: page background */
+  --card: #FBF7EE;       /* lighter cream: cards and panels */
+  --line: #DDD3BE;       /* borders */
+  --signal: #FF6B55;     /* Coral: buttons and highlights */
+  --on-signal: #16213B;  /* text colour on coral buttons */
+  --muted: #5B6480;      /* secondary text */
+  --radius: 14px;
+  --font-head: "Bricolage Grotesque", "Segoe UI", sans-serif;
+  --font-body: "Instrument Sans", "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #F5EEE0; --paper: #0F1830; --card: #16213B; --line: #2B3858; --muted: #A9B1C6; }
+}
+    /* Dark mode: if the phone is set to dark, just redefine the same variables.
+       Nothing else in the CSS needs to change, which is why we used variables. */
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #e8ecf5; --paper: #0e1626; --card: #172238; --line: #2a3752; --muted: #9aa6c0; }
+    }
+
+    /* ============ 2. BASE RESET ============ */
+    * { box-sizing: border-box; }  /* makes width include padding, so layouts don't overflow */
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.6;            /* comfortable reading spacing */
+    }
+    h1, h2, h3 { font-family: var(--font-head); line-height: 1.15; margin: 0 0 .5em; }
+    a { color: inherit; }
+    :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+    /* ^ visible outline for keyboard users (accessibility). Never remove focus outlines. */
+
+    /* ============ 3. LAYOUT HELPERS ============ */
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 0 20px; }  /* centres content, caps width */
+    section { padding: 56px 0; }
+
+    /* ============ 4. HEADER / NAV ============ */
+    header { background: var(--brand); color: #fff; position: sticky; top: 0; z-index: 1000; }
+    /* sticky = header stays visible while scrolling. z-index keeps it above the map. */
+    header .wrap { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; padding-bottom: 12px; }
+    .logo { font-family: var(--font-head); font-weight: 800; font-size: 1.2rem; text-decoration: none; }
+    nav { display: flex; gap: 18px; }      /* flexbox: puts links in a row with equal gaps */
+    nav a { text-decoration: none; font-size: .95rem; }
+    nav a:hover { color: var(--signal); }
+
+    /* ============ 5. HERO ============ */
+    .hero { background: var(--brand); color: #fff; padding: 64px 0 72px; }
+    .hero h1 { font-size: clamp(2rem, 6vw, 3.6rem); max-width: 14ch; }
+    /* clamp(min, ideal, max): text scales smoothly with screen size, no media query needed */
+    .hero p { max-width: 52ch; color: #c9d2e6; }
+    .btn {
+      display: inline-block; background: var(--signal); color: var(--on-signal); /* this lets each ps;ette choose a readable button text color */
+      padding: 12px 22px; border-radius: 999px; font-weight: 600;
+      text-decoration: none; border: 0; cursor: pointer; font: inherit; font-weight: 600;
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .badge { display: inline-block; border: 1px solid var(--signal); color: var(--signal); padding: 2px 12px; border-radius: 999px; font-size: .85rem; margin-bottom: 16px; }
+
+    /* ============ 6. MAP + ROUTE PANEL ============ */
+    .tracker { display: grid; grid-template-columns: 340px 1fr; gap: 20px; }
+    /* CSS Grid: two columns, a fixed 340px list and a map that takes the remaining space */
+    #map { height: 520px; border-radius: var(--radius); border: 1px solid var(--line); }
+    /* Leaflet REQUIRES the map div to have a height, or the map is invisible */
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; max-height: 520px; overflow-y: auto; }
+    .panel input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--paper); color: var(--ink); margin-bottom: 12px; }
+    .route-item { display: block; width: 100%; text-align: left; background: none; color: inherit; font: inherit; border: 1px solid var(--line); border-left-width: 8px; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; cursor: pointer; }
+    /* left border thick + coloured per route (set in JS) = quick visual link between list and map */
+    .route-item:hover, .route-item.active { background: var(--paper); }
+    .route-item small { color: var(--muted); display: block; }
+    .empty { color: var(--muted); }
+    .note { font-size: .85rem; color: var(--muted); margin-top: 10px; }
+
+    /* ============ 7. ABOUT + CONTACT ============ */
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+    form label { display: block; font-weight: 600; margin: 12px 0 4px; }
+    form input, form textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--card); color: var(--ink); }
+    footer { background: var(--brand); color: #c9d2e6; padding: 24px 0; font-size: .9rem; }
+
+    /* ============ 8. RESPONSIVE ============
+       Below 800px wide (phones/tablets) stack everything in one column. */
+    @media (max-width: 800px) {
+      .tracker, .two { grid-template-columns: 1fr; }
+      #map { height: 380px; }
+      nav { gap: 12px; font-size: .85rem; }
+    }
+    /* Respect users who turn off animations in their phone settings (accessibility). */
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+
+<body>
+  <!-- ============ HEADER ============ -->
+  <header>
+    <div class="wrap">
+      <a class="logo" href="#top">Silvassa Bus Tracker</a>
+      <nav aria-label="Main">
+        <!-- href="#id" scrolls to the section with that id. To add a page section: add a link here AND a <section id="..."> below. -->
+        <a href="#tracker">Map</a>
+        <a href="#about">About</a>
+        <a href="#contact">Contact</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ============ HERO ============ -->
+    <div class="hero">
+      <div class="wrap">
+        <span class="badge">Demo version</span>
+        <h1>Know where your bus is.</h1>
+        <p>Routes and live bus positions for Silvassa and Dadra and Nagar Haveli. Free for everyone. Right now the map shows sample data while we work with the Transport Department on official data.</p>
+        <a class="btn" href="#tracker">Open the map</a>
+      </div>
+    </div>
+
+    <!-- ============ TRACKER ============ -->
+    <section id="tracker">
+      <div class="wrap">
+        <h2>Routes and map</h2>
+        <div class="tracker">
+          <div class="panel">
+            <label for="search" class="empty">Search routes or stops</label>
+            <!-- <label for=...> links the text to the input; screen readers and tapping the label both work -->
+            <input id="search" type="search" placeholder="e.g. Naroli">
+            <div id="routeList"></div>
+            <!-- ^ empty on purpose: JavaScript fills it from the ROUTES list, so you never edit HTML for new routes -->
+            <p class="note">Sample routes and stops, not official. Moving buses are a simulation.</p>
+          </div>
+          <div id="map" role="application" aria-label="Map of bus routes"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ ABOUT ============ -->
+    <section id="about">
+      <div class="wrap two">
+        <div>
+          <h2>About this project</h2>
+          <p>This is a free public service built to help residents, students, workers and visitors find buses in Silvassa.</p>
+          <p>Once the Transport Department shares official route and GPS data, it will be shown here with credit to the Department.</p>
+        </div>
+        <div id="contact">
+          <h2>Contact</h2>
+          <!-- No server needed: the form opens the visitor's email app via mailto. Replace the address in JS (SITE.email). -->
+          <form id="contactForm">
+            <label for="name">Your name</label>
+            <input id="name" required>
+            <label for="msg">Message or route suggestion</label>
+            <textarea id="msg" rows="4" required></textarea>
+            <p><button class="btn" type="submit">Send message</button></p>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer><div class="wrap">Silvassa Bus Tracker. Demo data. Map by OpenStreetMap contributors.</div></footer>
+  <!-- OpenStreetMap's licence REQUIRES this credit. Keep it. -->
+
+  <!-- Leaflet JS goes BEFORE our script, because our script uses it. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script>
+    /* ============ 1. SETTINGS ============
+       Things you may change often live in one object, so you never hunt through the code. */
+    const SITE = {
+      center: [20.2766, 73.0169],   // [latitude, longitude] where the map starts (Silvassa)
+      zoom: 12,                     // bigger number = closer
+      email: "your-email@example.com",  // CHANGE THIS: contact form sends here
+      demoMode: true                // true = simulate buses. Set false once real GPS works.
+    };
+
+    /* ============ 2. DATA ============
+       All routes in one list. To add a route, copy a block and edit it.
+       Why data separate from code? Later you can replace this list with a file
+       (routes.json) or the government's data and none of the other code changes.
+       NOTE: coordinates below are APPROXIMATE SAMPLES, not official. Replace with real ones. */
+    const ROUTES = [
+      { id: "R1", name: "Silvassa to Naroli", color: "#d62839", frequency: "Every 30 min (sample)",
+        stops: [
+          { name: "Silvassa Bus Stand", lat: 20.2740, lng: 73.0090 },
+          { name: "Amli",               lat: 20.2680, lng: 73.0300 },
+          { name: "Randha",             lat: 20.2500, lng: 73.0450 },
+          { name: "Naroli",             lat: 20.2340, lng: 73.0420 }
+        ] },
+      { id: "R2", name: "Silvassa to Dadra", color: "#0e7c7b", frequency: "Every 45 min (sample)",
+        stops: [
+          { name: "Silvassa Bus Stand", lat: 20.2740, lng: 73.0090 },
+          { name: "Dapada",             lat: 20.2900, lng: 73.0050 },
+          { name: "Dadra",              lat: 20.3230, lng: 72.9980 }
+        ] },
+      { id: "R3", name: "Silvassa to Khanvel", color: "#6a4c93", frequency: "Every 60 min (sample)",
+        stops: [
+          { name: "Silvassa Bus Stand", lat: 20.2740, lng: 73.0090 },
+          { name: "Masat",              lat: 20.2400, lng: 72.9900 },
+          { name: "Khanvel",            lat: 20.1950, lng: 73.0150 }
+        ] },
+        { id: "R4", name: "Silvassa to Vapi", color: "#f77f00", frequency: "Every 40 min",
+  stops: [
+    { name: "Silvassa Bus Stand", lat: 20.2740, lng: 73.0090 },
+    { name: "Vapi",               lat: 20.3710, lng: 72.9040 }
+  ] },
+    ];
+
+    /* ============ 3. MAP SETUP ============ */
+    const map = L.map("map").setView(SITE.center, SITE.zoom);
+    // Tiles = the map picture. OpenStreetMap is free; no API key needed.
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    const routeLayers = {};   // remembers each route's line so we can highlight it later
+
+    // Draw every route as a coloured line with a circle at each stop.
+    function drawRoutes() {
+      ROUTES.forEach(route => {
+        const points = route.stops.map(s => [s.lat, s.lng]);
+        routeLayers[route.id] = L.polyline(points, { color: route.color, weight: 5, opacity: 0.85 }).addTo(map);
+        route.stops.forEach(s => {
+          L.circleMarker([s.lat, s.lng], { radius: 6, color: route.color, fillColor: "#fff", fillOpacity: 1, weight: 3 })
+            .bindTooltip(s.name)  // label shown on hover/tap; bindTooltip shows plain text, so outside data can't inject code
+            .addTo(map);
+        });
+      });
+    }
+
+    /* ============ 4. ROUTE LIST (left panel) ============ */
+    const listEl = document.getElementById("routeList");
+    const searchEl = document.getElementById("search");
+
+    function renderList(filterText = "") {
+      listEl.textContent = "";                        // clear the list before redrawing
+      const q = filterText.trim().toLowerCase();
+      // Keep a route if its name OR any stop name contains the search text.
+      const matches = ROUTES.filter(r =>
+        r.name.toLowerCase().includes(q) || r.stops.some(s => s.name.toLowerCase().includes(q)));
+
+      if (matches.length === 0) {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = "No routes match. Try a different stop name.";
+        listEl.appendChild(p);
+        return;
+      }
+      matches.forEach(route => {
+        const btn = document.createElement("button");  // a real <button> works with keyboard and screen readers
+        btn.className = "route-item";
+        btn.style.borderLeftColor = route.color;
+        // textContent (not innerHTML) is used on purpose: when data comes from an outside API later,
+        // this stops any malicious text from running as code (a security habit called XSS prevention).
+        const title = document.createElement("strong");
+        title.textContent = route.name;
+        const sub = document.createElement("small");
+        sub.textContent = route.stops.map(s => s.name).join(", ") + " | " + route.frequency;
+        btn.append(title, sub);
+        btn.addEventListener("click", () => selectRoute(route, btn));
+        listEl.appendChild(btn);
+      });
+    }
+
+    // When a route is tapped: zoom the map to it and thicken its line.
+    function selectRoute(route, btn) {
+      document.querySelectorAll(".route-item").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      Object.values(routeLayers).forEach(l => l.setStyle({ weight: 3, opacity: 0.35 })); // fade all
+      routeLayers[route.id].setStyle({ weight: 7, opacity: 1 }).bringToFront();           // highlight one
+      map.fitBounds(routeLayers[route.id].getBounds(), { padding: [40, 40] });
+    }
+
+    searchEl.addEventListener("input", () => renderList(searchEl.value)); // re-filter on every keystroke
+
+    /* ============ 5. BUSES ============
+       One function returns "where are the buses now?" in a fixed shape:
+       [{ id, routeId, lat, lng }]. The rest of the site only uses this shape.
+       So when real GPS arrives, you ONLY rewrite getLiveBuses(). */
+    const busMarkers = {};   // id -> marker on the map
+    const progress = { R1: 0.1, R2: 0.5, R3: 0.8 };  // demo only: how far along each route (0 to 1)
+
+    // Find a lat/lng at fraction t (0 to 1) along a route, by moving between stops in a straight line.
+    function pointAlong(stops, t) {
+      const seg = (stops.length - 1) * t;
+      const i = Math.min(Math.floor(seg), stops.length - 2);
+      const f = seg - i;                              // how far between stop i and i+1
+      const a = stops[i], b = stops[i + 1];
+      return [a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f];
+    }
+
+    async function getLiveBuses() {
+      if (SITE.demoMode) {
+        // DEMO: fake buses that drift along each route and loop back at the end.
+        return ROUTES.map(r => {
+          progress[r.id] = (progress[r.id] + 0.002) % 1;
+          const [lat, lng] = pointAlong(r.stops, progress[r.id]);
+          return { id: "bus-" + r.id, routeId: r.id, lat, lng };
+        });
+      }
+      // REAL (later): replace the URL with the department's API and keep the same output shape.
+      // try/catch so the page doesn't break if the network or server fails.
+      try {
+        const res = await fetch("https://example.gov.in/api/buses");  // <- the URL they give you
+        const data = await res.json();
+        return data.map(b => ({ id: b.vehicle_id, routeId: b.route_id, lat: b.latitude, lng: b.longitude }));
+      } catch (err) {
+        console.error("Could not load live buses:", err);
+        return [];
+      }
+    }
+
+    // Move (or create) one marker per bus.
+    async function updateBuses() {
+      const buses = await getLiveBuses();
+      buses.forEach(b => {
+        const route = ROUTES.find(r => r.id === b.routeId);
+        if (!route) return;                           // ignore buses on unknown routes
+        if (busMarkers[b.id]) {
+          busMarkers[b.id].setLatLng([b.lat, b.lng]); // existing bus: just move it
+        } else {
+          busMarkers[b.id] = L.circleMarker([b.lat, b.lng], { radius: 9, color: "#14213d", fillColor: route.color, fillOpacity: 1, weight: 3 })
+            .bindTooltip("Bus on " + route.name + (SITE.demoMode ? " (demo)" : "")).addTo(map);
+        }
+      });
+    }
+
+    /* ============ 6. CONTACT FORM ============ */
+    document.getElementById("contactForm").addEventListener("submit", e => {
+      e.preventDefault();                             // stop the page reloading
+      const name = document.getElementById("name").value;
+      const msg = document.getElementById("msg").value;
+      // encodeURIComponent makes spaces/symbols safe inside a link.
+      location.href = `mailto:${SITE.email}?subject=${encodeURIComponent("Bus tracker message from " + name)}&body=${encodeURIComponent(msg)}`;
+    });
+
+    /* ============ 7. START EVERYTHING ============ */
+    drawRoutes();
+    renderList();
+    updateBuses();
+    setInterval(updateBuses, 1000);  // refresh every 1 s in demo. For real GPS use 5000-10000 (5-10 s) to be kind to the server.
+  </script>
+</body>
+</html>
