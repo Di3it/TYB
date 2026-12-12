@@ -32,21 +32,21 @@
     /* ============ 1. DESIGN TOKENS ============
        CSS variables: define each colour/size ONCE here, use it everywhere with var(--name).
        To re-theme the whole site, you only edit this block. */
-    :root {
-  --brand: #16213B;      /* Navy: header, hero, footer backgrounds */
-  --ink: #16213B;        /* Navy: main text */
-  --paper: #F5EEE0;      /* Cream: page background */
-  --card: #FBF7EE;       /* lighter cream: cards and panels */
-  --line: #DDD3BE;       /* borders */
-  --signal: #FF6B55;     /* Coral: buttons and highlights */
-  --on-signal: #16213B;  /* text colour on coral buttons */
-  --muted: #5B6480;      /* secondary text */
+   :root {
+  --brand: #1F3D3B;      /* Forest Green: header, hero, footer backgrounds */
+  --ink: #1F3D3B;        /* Forest Green: main text */
+  --paper: #E6E0D4;      /* Sand Beige: page background */
+  --card: #F1EDE4;       /* lighter sand: cards and panels */
+  --line: #CFC8B8;       /* borders */
+  --signal: #8B5CF6;     /* Electric Purple: buttons and highlights */
+  --on-signal: #FFFFFF;  /* white text is more readable on purple */
+  --muted: #566B68;      /* secondary text */
   --radius: 14px;
   --font-head: "Bricolage Grotesque", "Segoe UI", sans-serif;
   --font-body: "Instrument Sans", "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --ink: #F5EEE0; --paper: #0F1830; --card: #16213B; --line: #2B3858; --muted: #A9B1C6; }
+  :root { --ink: #E6E0D4; --paper: #12211F; --card: #1A2D2B; --line: #2E4745; --muted: #A8B8B4; }
 }
     /* Dark mode: if the phone is set to dark, just redefine the same variables.
        Nothing else in the CSS needs to change, which is why we used variables. */
